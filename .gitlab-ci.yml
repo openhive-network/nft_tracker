@@ -103,6 +103,7 @@ build_images:
     # publish_images job handles latest/version tagging via the publish template
   tags:
   - public-runner-docker
+  - $RUNNER_TRUST
 
 regression_tests:
   extends: .docker_image_builder_job_template
@@ -211,6 +212,7 @@ regression_tests:
     expire_in: 1 week
   tags:
   - public-runner-docker
+  - $RUNNER_TRUST
 
 # The rewriter image built above, in front of PostgREST and HAF (tests/rewriter/run.sh)
 rewriter_tests:
@@ -241,6 +243,7 @@ rewriter_tests:
     expire_in: 1 week
   tags:
   - public-runner-docker
+  - $RUNNER_TRUST
 
 # Uses .docker_publish_job_template from common-ci-configuration.
 # The template re-tags images built with $CI_COMMIT_SHORT_SHA and pushes them
@@ -255,3 +258,4 @@ publish_images:
     PUBLISH_IMAGES: "nft_tracker postgrest-rewriter"
   tags:
   - public-runner-docker
+  - $RUNNER_TRUST
