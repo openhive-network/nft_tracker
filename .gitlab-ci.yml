@@ -57,9 +57,38 @@ find_haf_image:
     UPSTREAM_BRANCH: "develop"
     HAF_PATTERNS_REF: "develop"
 
+# AIDEV publishes both images as :<short sha> on every promote of aidev/integration
+# (publish: in .aidev/project.yaml), stamped and labelled with its build inputs. A CI
+# build pushed to the same tag would replace that image, so CI builds none there and
+# the test jobs run AIDEV's, waiting up to 10 min for each to appear (hence their
+# 25 min timeout).
+.await_aidev_images:
+  script:
+  - |
+    if [[ "${CI_COMMIT_BRANCH:-}" == "aidev/integration" ]]; then
+      for image in $AWAIT_IMAGES; do
+        echo "Waiting for ${image} (published by AIDEV on promote)..."
+        for i in $(seq 1 60); do
+          if docker manifest inspect "${image}" >/dev/null 2>&1; then
+            echo "${image} is present"
+            break
+          fi
+          if [ "$i" -eq 60 ]; then
+            echo "ERROR: ${image} did not appear within 10 min; AIDEV publishes it when it promotes ${CI_COMMIT_SHA} to aidev/integration (see that promote's publish record)"
+            exit 1
+          fi
+          sleep 10
+        done
+      done
+    fi
+
 build_images:
   extends: .docker_image_builder_job_template
   stage: build
+  rules:
+  - if: $CI_COMMIT_BRANCH == "aidev/integration"
+    when: never
+  - when: on_success
   before_script:
   - !reference [.docker_image_builder_job_template, before_script]
   - |
@@ -107,17 +136,21 @@ build_images:
 regression_tests:
   extends: .docker_image_builder_job_template
   stage: test
-  timeout: 15 minutes
+  timeout: 25 minutes
   needs:
-  - build_images
+  - job: build_images
+    optional: true
   - job: find_haf_image
     artifacts: true
+  variables:
+    AWAIT_IMAGES: "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHORT_SHA}"
   before_script:
   - !reference [.docker_image_builder_job_template, before_script]
   - |
     echo -e "\e[0Ksection_start:$(date +%s):login[collapsed=true]\r\e[0KLogging to Docker registry..."
     docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
     echo -e "\e[0Ksection_end:$(date +%s):login\r\e[0K"
+  - !reference [.await_aidev_images, script]
   script:
   - |
     echo "Using HAF image: ${HAF_IMAGE_NAME} (tag ${HAF_UPSTREAM_TAG})"
@@ -216,19 +249,22 @@ regression_tests:
 rewriter_tests:
   extends: .docker_image_builder_job_template
   stage: test
-  timeout: 15 minutes
+  timeout: 25 minutes
   needs:
-  - build_images
+  - job: build_images
+    optional: true
   - job: find_haf_image
     artifacts: true
   variables:
     RESULTS_DIR: "$CI_PROJECT_DIR/rewriter-results"
+    AWAIT_IMAGES: "${CI_REGISTRY_IMAGE}/postgrest-rewriter:${CI_COMMIT_SHORT_SHA}"
   before_script:
   - !reference [.docker_image_builder_job_template, before_script]
   - |
     echo -e "\e[0Ksection_start:$(date +%s):login[collapsed=true]\r\e[0KLogging to Docker registry..."
     docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
     echo -e "\e[0Ksection_end:$(date +%s):login\r\e[0K"
+  - !reference [.await_aidev_images, script]
   script:
   - 'echo "Using HAF image: ${HAF_IMAGE_NAME}"'
   - HAF_IMAGE="${HAF_IMAGE_NAME}" REWRITER_IMAGE="${CI_REGISTRY_IMAGE}/postgrest-rewriter:${CI_COMMIT_SHORT_SHA}" tests/rewriter/run.sh -v
