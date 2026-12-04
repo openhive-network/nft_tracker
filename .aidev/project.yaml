@@ -138,3 +138,30 @@ verification:
 
 # Capability grants for target-side code. Empty until this project needs one.
 capabilities: []
+
+# The images CI's build_images job pushes per commit, published by AIDEV on every
+# promote to branches.integration as <repository>:<short-sha> (#29). `inputs` are what
+# each Dockerfile COPYs (the main image's version-injection stage copies the whole
+# context, but only endpoints/ leaves it), so a promote touching none of them re-tags
+# the previous digest instead of building. No commit build arg is passed, which
+# `inputs` would refuse; the main image gets the promoted commit through `stamp_env`
+# instead, which install_app.sh records for /version (#11). API_VERSION is not
+# passed, so the OpenAPI version is the Dockerfile's 0.0.0-dev. CI's own image jobs
+# stay in place.
+publish:
+  images:
+    - name: nft_tracker
+      repository: registry.gitlab.syncad.com/hive/nft_tracker
+      dockerfile: Dockerfile
+      context: .
+      target: full
+      inputs: [Dockerfile, scripts/install_app.sh, scripts/uninstall_app.sh, scripts/process_blocks.sh, db, endpoints, docker/scripts/block-processing-healthcheck.sh, docker/scripts/docker-entrypoint.sh]
+      stamp_env: {NFTTRACKER_GIT_HASH: "${AIDEV_COMMIT_SHA}"}
+    - name: postgrest-rewriter
+      repository: registry.gitlab.syncad.com/hive/nft_tracker/postgrest-rewriter
+      dockerfile: Dockerfile.rewriter
+      context: .
+      inputs: [Dockerfile.rewriter, docker/nft_tracker_nginx.conf.template, rewrite_rules.conf, rpc_arguments.lua, docker/rewriter_entrypoint.sh]
+  channels:
+    integration: integration
+  credentials: hive-registry
